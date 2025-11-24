@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>IDV Assignment 4 – Heatmap (Option 1)</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      margin: 0;
+      padding: 20px;
+      background: #0f172a;
+      color: #e5e7eb;
+    }
+
+    h1 {
+      margin-bottom: 4px;
+      font-size: 24px;
+    }
+    h2 {
+      margin-top: 4px;
+      font-size: 16px;
+      font-weight: 400;
+      color: #9ca3af;
+    }
+
+    .chart-container {
+      background: #111827;
+      border-radius: 16px;
+      padding: 20px 24px 28px 24px;
+      box-shadow: 0 18px 45px rgba(0, 0, 0, 0.5);
+      max-width: 1000px;
+    }
+
+    #controls {
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    label {
+      font-size: 14px;
+      color: #9ca3af;
+    }
+
+    select {
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid #374151;
+      background: #020617;
+      color: #e5e7eb;
+      font-size: 14px;
+      outline: none;
+    }
+
+    .axis text {
+      fill: #d1d5db;
+      font-size: 12px;
+    }
+
+    .axis line,
+    .axis path {
+      stroke: #4b5563;
+    }
+
+    .cell-border {
+      stroke: #020617;
+      stroke-width: 1px;
+    }
+
+    .heatmap-rect {
+      cursor: pointer;
+      shape-rendering: crispEdges;
+    }
+
+    .heatmap-rect:hover {
+      stroke: #facc15;
+      stroke-width: 2px;
+    }
+
+    .legend {
+      font-size: 11px;
+      fill: #9ca3af;
+    }
+
+    .tooltip {
+      position: absolute;
+      pointer-events: none;
+      background: rgba(15, 23, 42, 0.96);
+      color: #f9fafb;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #4b5563;
+      font-size: 12px;
+      line-height: 1.4;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+      opacity: 0;
+      transition: opacity 0.15s ease-out, transform 0.15s ease-out;
+      transform: translateY(4px);
+      z-index: 10;
+      max-width: 260px;
+      backdrop-filter: blur(8px);
+    }
+
+    .tooltip-title {
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .tooltip-sub {
+      color: #9ca3af;
+      margin-bottom: 4px;
+    }
+
+    .tooltip-metric-row {
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .tooltip-label {
+      color: #9ca3af;
+    }
+
+    .tooltip-value {
+      font-weight: 500;
+    }
+
+    .caption {
+      margin-top: 10px;
+      font-size: 11px;
+      color: #9ca3af;
+    }
+
+    @media (max-width: 768px) {
+      svg {
+        width: 100% !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="chart-container">
+    <h1>Robust Classification Methods – Heatmap</h1>
+    <h2>Option 1 data • Accuracy / Robustness across CIFAR-100, CIFAR-10, SVHN, MNIST</h2>
+
+    <div id="controls">
+      <label for="metric-select">Metric shown as colour:</label>
+      <select id="metric-select">
+        <option value="standard">Standard Accuracy (%)</option>
+        <option value="robustnessRate">Certified Robustness Rate (%)</option>
+        <option value="robustAccuracy">Certified Robust Accuracy (%)</option>
+      </select>
+    </div>
+
+    <svg id="heatmap" width="900" height="420"></svg>
+    <div class="caption">
+      Hover a cell to view all three metrics for that method–dataset pair.  
+      Use the dropdown to switch which metric drives the colour; cells animate smoothly (transition).
+    </div>
+  </div>
+
+  <div id="tooltip" class="tooltip"></div>
+
+  <script>
+    // -----------------------------
+    // 1. Data (Option 1 – groups of data)
+    // -----------------------------
+    const approaches = ["ERM", "DA", "PGDT", "TRADES", "MART", "RS", "IBP", "PRL", "TandT"];
+    const datasets = ["CIFAR-100", "CIFAR-10", "SVHN", "MNIST"];
+
+    // Build an array of 36 entries: method × dataset with 3 metrics
+    const rawTable = {
+      ERM: {
+        standard:      [81.03, 94.85, 94.44, 99.37],
+        robustnessRate:[ 9.28,  1.25, 52.72, 26.01],
+        robustAccuracy:[ 4.52,  1.25, 51.04, 24.96]
+      },
+      DA: {
+        standard:      [78.27, 94.21, 94.69, 99.42],
+        robustnessRate:[15.04, 81.08, 82.08, 85.23],
+        robustAccuracy:[ 6.15, 76.07, 82.01, 84.12]
+      },
+      PGDT: {
+        standard:      [64.35, 84.38, 91.19, 99.16],
+        robustnessRate:[57.07, 87.07, 87.89, 94.65],
+        robustAccuracy:[32.93, 82.90, 86.68, 94.63]
+      },
+      TRADES: {
+        standard:      [62.55, 80.42, 86.16, 99.10],
+        robustnessRate:[59.27, 88.54, 87.89, 94.76],
+        robustAccuracy:[38.85, 78.80, 84.76, 94.61]
+      },
+      MART: {
+        standard:      [63.68, 81.54, 90.20, 98.94],
+        robustnessRate:[58.79, 78.90, 85.23, 94.13],
+        robustAccuracy:[49.37, 72.21, 78.82, 94.09]
+      },
+      RS: {
+        standard:      [56.87, 89.45, 88.35, 97.16],
+        robustnessRate:[60.38, 90.00, 76.29, 87.15],
+        robustAccuracy:[47.50, 87.98, 70.64, 86.29]
+      },
+      IBP: {
+        standard:      [39.45, 48.40, 73.09, 97.78],
+        robustnessRate:[49.34, 54.70, 61.94, 89.18],
+        robustAccuracy:[29.20, 40.00, 57.26, 88.51]
+      },
+      PRL: {
+        standard:      [64.89, 93.82, 92.00, 99.32],
+        robustnessRate:[56.71, 90.71, 93.11, 96.03],
+        robustAccuracy:[50.77, 90.63, 91.07, 95.01]
+      },
+      TandT: {
+        standard:      [65.56, 94.23, 94.79, 99.32],
+        robustnessRate:[62.05, 95.08, 93.15, 97.80],
+        robustAccuracy:[52.07, 91.75, 92.81, 96.80]
+      }
+    };
+
+    const heatmapData = [];
+    approaches.forEach(approach => {
+      datasets.forEach((dataset, i) => {
+        heatmapData.push({
+          approach,
+          dataset,
+          standard: rawTable[approach].standard[i],
+          robustnessRate: rawTable[approach].robustnessRate[i],
+          robustAccuracy: rawTable[approach].robustAccuracy[i]
+        });
+      });
+    });
+
+    // -----------------------------
+    // 2. Chart setup
+    // -----------------------------
+    const svg = d3.select("#heatmap");
+    const width = +svg.attr("width");
+    const height = +svg.attr("height");
+
+    const margin = { top: 50, right: 120, bottom: 70, left: 120 };
+    const innerWidth = width - margin.left - margin.right;
+    const innerHeight = height - margin.top - margin.bottom;
+
+    const g = svg.append("g")
+      .attr("transform", `translate(${margin.left},${margin.top})`);
+
+    const xScale = d3.scaleBand()
+      .domain(datasets)
+      .range([0, innerWidth])
+      .padding(0.05);
+
+    const yScale = d3.scaleBand()
+      .domain(approaches)
+      .range([0, innerHeight])
+      .padding(0.05);
+
+    // Colour scale (values 0–100 mapped to blue–yellow)
+    const colorScale = d3.scaleSequential()
+      .domain([0, 100])
+      .interpolator(d3.interpolateYlGnBu);
+
+    // Axes
+    const xAxis = d3.axisTop(xScale);
+    const yAxis = d3.axisLeft(yScale);
+
+    g.append("g")
+      .attr("class", "axis x-axis")
+      .call(xAxis);
+
+    g.append("g")
+      .attr("class", "axis y-axis")
+      .call(yAxis);
+
+    // Background grid border
+    g.append("rect")
+      .attr("class", "cell-border")
+      .attr("x", 0)
+      .attr("y", 0)
+      .attr("width", innerWidth)
+      .attr("height", innerHeight)
+      .attr("fill", "none");
+
+    // -----------------------------
+    // 3. Legend
+    // -----------------------------
+    const legendWidth = 200;
+    const legendHeight = 10;
+
+    const legendGroup = svg.append("g")
+      .attr("transform", `translate(${width - margin.right + 10}, ${margin.top})`);
+
+    const legendScale = d3.scaleLinear()
+      .domain(colorScale.domain())
+      .range([0, legendWidth]);
+
+    // Gradient for legend
+    const defs = svg.append("defs");
+    const gradient = defs.append("linearGradient")
+      .attr("id", "legend-gradient")
+      .attr("x1", "0%")
+      .attr("x2", "100%")
+      .attr("y1", "0%")
+      .attr("y2", "0%");
+
+    const legendStops = d3.range(0, 1.01, 0.1);
+    legendStops.forEach(t => {
+      gradient.append("stop")
+        .attr("offset", `${t * 100}%`)
+        .attr("stop-color", colorScale(colorScale.domain()[0] + t * (colorScale.domain()[1] - colorScale.domain()[0])));
+    });
+
+    legendGroup.append("rect")
+      .attr("width", legendWidth)
+      .attr("height", legendHeight)
+      .style("fill", "url(#legend-gradient)")
+      .attr("rx", 5)
+      .attr("ry", 5);
+
+    const legendAxis = d3.axisBottom(legendScale)
+      .ticks(4)
+      .tickFormat(d => d + "%");
+
+    legendGroup.append("g")
+      .attr("transform", `translate(0, ${legendHeight})`)
+      .attr("class", "legend")
+      .call(legendAxis);
+
+    legendGroup.append("text")
+      .attr("class", "legend")
+      .attr("x", 0)
+      .attr("y", -6)
+      .text("Metric value");
+
+    // -----------------------------
+    // 4. Tooltip
+    // -----------------------------
+    const tooltip = d3.select("#tooltip");
+
+    function showTooltip(event, d) {
+      const metricKey = currentMetric.key;
+      const metricLabel = currentMetric.label;
+
+      tooltip
+        .style("opacity", 1)
+        .style("transform", "translateY(0px)")
+        .html(`
+          <div class="tooltip-title">${d.approach}</div>
+          <div class="tooltip-sub">${d.dataset}</div>
+          <div class="tooltip-metric-row">
+            <span class="tooltip-label">Standard:</span>
+            <span class="tooltip-value">${d.standard.toFixed(2)}%</span>
+          </div>
+          <div class="tooltip-metric-row">
+            <span class="tooltip-label">Cert. Robust Rate:</span>
+            <span class="tooltip-value">${d.robustnessRate.toFixed(2)}%</span>
+          </div>
+          <div class="tooltip-metric-row">
+            <span class="tooltip-label">Cert. Robust Acc.:</span>
+            <span class="tooltip-value">${d.robustAccuracy.toFixed(2)}%</span>
+          </div>
+          <hr style="border:0;border-top:1px solid #374151;margin:6px 0;">
+          <div class="tooltip-metric-row">
+            <span class="tooltip-label">Colour metric:</span>
+            <span class="tooltip-value">${metricLabel} = ${d[metricKey].toFixed(2)}%</span>
+          </div>
+        `);
+
+      const [x, y] = d3.pointer(event, document.body);
+      const tooltipWidth = tooltip.node().offsetWidth;
+      const tooltipHeight = tooltip.node().offsetHeight;
+
+      tooltip
+        .style("left", (x + 14) + "px")
+        .style("top", (y - tooltipHeight / 2) + "px");
+    }
+
+    function hideTooltip() {
+      tooltip
+        .style("opacity", 0)
+        .style("transform", "translateY(4px)");
+    }
+
+    // -----------------------------
+    // 5. Draw heatmap cells
+    // -----------------------------
+    const metricOptions = {
+      standard: {
+        key: "standard",
+        label: "Standard Accuracy (%)"
+      },
+      robustnessRate: {
+        key: "robustnessRate",
+        label: "Certified Robustness Rate (%)"
+      },
+      robustAccuracy: {
+        key: "robustAccuracy",
+        label: "Certified Robust Accuracy (%)"
+      }
+    };
+
+    let currentMetric = metricOptions.standard;
+
+    const cells = g.selectAll(".heatmap-rect")
+      .data(heatmapData)
+      .enter()
+      .append("rect")
+      .attr("class", "heatmap-rect")
+      .attr("x", d => xScale(d.dataset))
+      .attr("y", d => yScale(d.approach))
+      .attr("rx", 4)
+      .attr("ry", 4)
+      .attr("width", xScale.bandwidth())
+      .attr("height", yScale.bandwidth())
+      .attr("fill", d => colorScale(d[currentMetric.key]))
+      .attr("opacity", 0)
+      .on("mouseover", function(event, d) {
+        d3.select(this)
+          .raise()
+          .transition().duration(150)
+          .attr("stroke", "#facc15")
+          .attr("stroke-width", 2);
+        showTooltip(event, d);
+      })
+      .on("mousemove", function(event, d) {
+        showTooltip(event, d);
+      })
+      .on("mouseout", function(event, d) {
+        d3.select(this)
+          .transition().duration(150)
+          .attr("stroke-width", 0);
+        hideTooltip();
+      });
+
+    // Initial fade-in transition (non interaction-triggered)
+    cells.transition()
+      .delay((d, i) => i * 10)
+      .duration(600)
+      .attr("opacity", 1);
+
+    // -----------------------------
+    // 6. Interaction: change metric via dropdown
+    // -----------------------------
+    const metricSelect = d3.select("#metric-select");
+
+    metricSelect.on("change", (event) => {
+      const selected = event.target.value;
+      currentMetric = metricOptions[selected];
+
+      // Smooth colour transition when switching metric
+      cells.transition()
+        .duration(750)
+        .attr("fill", d => colorScale(d[currentMetric.key]));
+    });
+  </script>
+</body>
+</html>
